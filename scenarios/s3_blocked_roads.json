@@ -1,0 +1,20 @@
+{
+  "name": "S3 Blocked roads", "map": "map1.txt", "elevation": "elev1.txt",
+  "rain_rate": 0.1, "steps": 25,
+  "zones": [
+    {"id": "Z1", "rows": [2, 3], "cols": [0, 4], "population": 40},
+    {"id": "Z2", "rows": [2, 3], "cols": [5, 9], "population": 30},
+    {"id": "Z3", "rows": [2, 3], "cols": [10, 14], "population": 35},
+    {"id": "Z4", "rows": [5, 6], "cols": [0, 6], "population": 45},
+    {"id": "Z5", "rows": [5, 6], "cols": [8, 14], "population": 55},
+    {"id": "Z6", "rows": [8, 8], "cols": [0, 14], "population": 40},
+    {"id": "Z7", "rows": [10, 11], "cols": [0, 14], "population": 50}
+  ],
+  "teams": [
+    {"id": "T1", "base": [5, 7], "vehicle": "truck", "capacity": 30},
+    {"id": "T2", "base": [10, 7], "vehicle": "truck", "capacity": 30},
+    {"id": "T3", "base": [5, 7], "vehicle": "boat", "capacity": 15},
+    {"id": "T4", "base": [10, 7], "vehicle": "boat", "capacity": 15}
+  ],
+  "blocked_roads": [[7, 0], [7, 1], [7, 2], [7, 3], [7, 4], [7, 5], [7, 6], [7, 7], [7, 8], [7, 9], [7, 10], [7, 11], [7, 12], [7, 13], [9, 0], [9, 1], [9, 2], [9, 3]]
+}
