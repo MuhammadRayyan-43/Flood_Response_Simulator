@@ -5,7 +5,7 @@ from collections import deque
 from config import ALPHA, RISK
 
 
-# ---- adapters: change these if your graph/config names differ ---------------
+# ----- adapters: change these if your graph/config names differ ---------------
 def _neighbors(graph, cell):
     return graph.neighbors(cell)
 
