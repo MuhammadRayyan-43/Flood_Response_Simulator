@@ -11,7 +11,7 @@ def _neighbors(graph, cell):
 
 
 def _status(graph, cell):
-    return str(graph.status(cell)).upper()
+    return graph.nodes[cell]["level"]
 
 
 def _risk(graph, cell):
@@ -24,9 +24,9 @@ def _risk(graph, cell):
 
 def passable(graph, cell, allow_water=False):
     """Closed roads stop everyone; CRITICAL water stops walkers and trucks, not boats."""
-    level = _status(graph, cell)
-    if level == "CLOSED":
+    if graph.nodes[cell]["closed"]:
         return False
+    level = _status(graph, cell)
     if level == "CRITICAL":
         return bool(allow_water)
     return True

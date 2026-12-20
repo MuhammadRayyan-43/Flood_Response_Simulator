@@ -6,7 +6,7 @@ import matplotlib
 matplotlib.use("Agg")                   
 import matplotlib.pyplot as plt
 
-from environment import Simulation
+from main import Simulation
 
 SCENARIOS = [
     "scenarios/s1_light_rain.json",
@@ -25,20 +25,21 @@ OUT_DIR = "results"
 
 # ---- adapters: change these if your Simulation / agent names differ ---------
 def make_sim(scenario, routing, allocation):
-    return Simulation(scenario, routing=routing, allocation=allocation)
+    return Simulation(scenario, algorithm=routing, allocator=allocation)
 
 
 def sim_finished(sim):
-    return bool(getattr(sim, "done", False))
+    return sim.finished
 
 
 def routing_metrics(sim):
-    m = getattr(getattr(sim, "routing_agent", None), "metrics", None)
-    return dict(vars(m)) if m is not None else {}
+    m = vars(sim.router.metrics).copy()
+    m.pop("allocation_log", None)
+    return m
 
 
 def allocation_metrics(sim):
-    return dict(getattr(getattr(sim, "allocation_agent", None), "last", {}) or {})
+    return dict(sim.allocator.last)
 # -----------------------------------------------------------------------------
 
 
@@ -125,7 +126,7 @@ def bar_chart(rows, experiment, metric, path):
 
 def draw_charts(rows):
     routing_metrics_to_plot = ["nodes_expanded", "replans", "steps_walked", "runtime_ms"]
-    alloc_metrics_to_plot = ["alloc_violations", "alloc_assigned", "alloc_nodes", "runtime_ms"]
+    alloc_metrics_to_plot = ["alloc_violations", "alloc_priority_covered", "alloc_failed_assignments", "runtime_ms"]
     for m in routing_metrics_to_plot:
         bar_chart(rows, "routing", m, os.path.join(OUT_DIR, f"routing_{m}.png"))
     for m in alloc_metrics_to_plot:
