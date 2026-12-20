@@ -12,7 +12,7 @@ RULES = [
     ("R7", ["Evacuate", "Crowded"], "HighPriority"),
 ]
 
-LEVELS = ["dry", "shallow", "deep", "critical"]   # order = how bad the water is
+LEVELS = ["DRY", "SHALLOW", "DEEP", "CRITICAL"]   # order = how bad the water is
 
 
 def forward_chain(facts, rules=RULES):
@@ -38,21 +38,21 @@ class KnowledgeBase:
     def percepts(self, env, zone):
         """Turn sensor readings into facts: Shallow, Deep, Critical, Rising, HasHospital, Crowded."""
         facts = set()
-        level = water_level(zone)                 # "dry" / "shallow" / "deep" / "critical"
+        level = water_level(env.zone_water(zone))  # "DRY" / "SHALLOW" / "DEEP" / "CRITICAL"
         rank = LEVELS.index(level)
 
-        if level == "shallow":
+        if level == "SHALLOW":
             facts.add("Shallow")
-        elif level == "deep":
+        elif level == "DEEP":
             facts.add("Deep")
-        elif level == "critical":
+        elif level == "CRITICAL":
             facts.add("Critical")
 
-        if rank > self.previous_water.get(zone.id, rank):
+        if rank > self.previous_water.get(zone.zone_id, rank):
             facts.add("Rising")                   # worse than the last step
-        self.previous_water[zone.id] = rank
+        self.previous_water[zone.zone_id] = rank
 
-        if zone.has_hospital:
+        if any(env.kind(cell) == "hospital" for cell in zone.cells):
             facts.add("HasHospital")
         if zone.population >= CROWDED_POPULATION:
             facts.add("Crowded")
@@ -66,13 +66,13 @@ class KnowledgeBase:
             known, produced_by = forward_chain(self.percepts(env, zone))
 
             if "Restricted" in known:
-                status = "Restricted"
+                status = "RESTRICTED"
             elif "Evacuate" in known:
-                status = "Evacuate"
+                status = "EVACUATE"
             elif "Watch" in known:
-                status = "Watch"
+                status = "WATCH"
             else:
-                status = "Safe"
+                status = "SAFE"
 
             if status != getattr(zone, "status", None):
                 self.changed = True
@@ -80,5 +80,5 @@ class KnowledgeBase:
             zone.status = status
             zone.high_priority = "HighPriority" in known
             zone.reason = ", ".join(f"{rule}->{concl}" for concl, rule in produced_by.items()) or "no rule fired"
-            reasons[zone.id] = zone.reason
+            reasons[zone.zone_id] = zone.reason
         return reasons
