@@ -171,3 +171,4 @@ class RoutingProblem:
 
     def h(self, state):
         return self.env.heuristic(state, self.goal)
+    
