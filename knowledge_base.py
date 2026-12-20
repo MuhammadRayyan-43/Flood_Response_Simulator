@@ -1,4 +1,4 @@
-"""Member 1 (Dayan): the monitoring agent - propositional knowledge base + forward chaining."""
+"""Member 1 (Dayyan): the monitoring agent - propositional knowledge base + forward chaining."""
 from config import CROWDED_POPULATION, water_level
 
 # (rule name, premises joined by AND, conclusion) - all Horn clauses

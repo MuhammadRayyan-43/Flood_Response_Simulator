@@ -1,4 +1,4 @@
-"""Member 1 (Dayan): the city grid, the flood rule and the road graph."""
+"""Member 1 (Dayyan): the city grid, the flood rule and the road graph."""
 import json
 
 import networkx as nx
