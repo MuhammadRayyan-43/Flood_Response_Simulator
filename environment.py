@@ -1,174 +1,103 @@
-"""Environment for the Flood Response Simulator (AI-211 project).
-
-World model
------------
-* Grid of cells (row, col). Each cell has a flood level: 0 dry, 1 shallow, 2 deep, 3 impassable.
-* Roads can also be blocked outright (debris, collapsed bridge).
-* Rescue teams start at/near a depot; victims wait at fixed cells with an urgency and a head-count.
-
-Course concepts used
---------------------
-* State-space search: `RoutingProblem` is a formal problem (initial state, actions,
-  transition, goal test, step cost, heuristic) for BFS / UCS / A*.
-* CSP: victims = variables, teams = values; the domains come from knowledge_base.py.
-"""
-import copy
+"""Member 1 (Dayyan): the city grid, the flood rule and the road graph."""
 import json
-import random
-from dataclasses import dataclass, field
 
-DIRS = [(-1, 0), (1, 0), (0, -1), (0, 1)]
-MAX_PASSABLE = 2          # flood level 3 or more cannot be driven through
+import networkx as nx
+import numpy as np
 
+from common import Team, Zone
+from config import ELEVATION_STEP, MAX_DEPTH, RIVER_MAX, RIVER_START, SPREAD_RATE, water_level
 
-@dataclass
-class Team:
-    id: str
-    pos: tuple
-    capacity: int = 4                       # people carried per trip
-    assigned: list = field(default_factory=list)
-
-
-@dataclass
-class Victim:
-    id: str
-    pos: tuple
-    urgency: int = 1                        # 1 low, 2 medium, 3 critical
-    people: int = 1
-    rescued: bool = False
+KIND = {"~": "river", ".": "road", "H": "home", "+": "hospital", "S": "shelter", "B": "base"}
+NEIGHBOURS = [(-1, 0), (1, 0), (0, -1), (0, 1)]   # up, down, left, right
 
 
 class Environment:
-    def __init__(self, name, rows, cols, rain="light", blocked=None, flood=None,
-                 depot=(0, 0), teams=None, victims=None, seed=42):
-        self.name, self.rows, self.cols, self.rain = name, rows, cols, rain
-        self.depot = tuple(depot)
-        self.seed = seed
-        self.blocked = {tuple(b) for b in (blocked or [])}
-        self.flood = [[0] * cols for _ in range(rows)]
-        for r, c, lvl in (flood or []):
-            self.flood[r][c] = lvl
-        self.teams = [Team(t["id"], tuple(t["pos"]), t.get("capacity", 4)) for t in (teams or [])]
-        self.victims = [Victim(v["id"], tuple(v["pos"]), v.get("urgency", 1), v.get("people", 1))
-                        for v in (victims or [])]
+    """The simulated city: fully observable, deterministic, dynamic, discrete."""
+
+    def __init__(self, scenario_path):
+        with open(scenario_path) as f:
+            scenario = json.load(f)
+
+        # map file: one text row per grid row, one character per cell (see KIND)
+        with open(scenario["map"]) as f:
+            self.grid = [list(line.rstrip("\n")) for line in f if line.strip()]
+        self.rows, self.cols = len(self.grid), len(self.grid[0])
+
+        # elevation file: numbers, same shape as the map
+        try:
+            self.elevation = np.loadtxt(scenario["elevation"], delimiter=",")
+        except ValueError:
+            self.elevation = np.loadtxt(scenario["elevation"])
+
         self.time = 0
-        self.rng = random.Random(seed)
-        self._initial = copy.deepcopy((self.flood, self.teams, self.victims))
+        self.water = np.zeros((self.rows, self.cols))
+        for r in range(self.rows):
+            for c in range(self.cols):
+                if self.grid[r][c] == "~":
+                    self.water[r, c] = RIVER_START
 
-    # ---------- loading / resetting ----------
-    @classmethod
-    def from_json(cls, path):
-        with open(path) as f:
-            d = json.load(f)
-        return cls(d.get("name", path), d["rows"], d["cols"], d.get("rain", "light"),
-                   d.get("blocked"), d.get("flood"), d.get("depot", (0, 0)),
-                   d.get("teams"), d.get("victims"), d.get("seed", 42))
+        self.zones = [Zone(**z) for z in scenario.get("zones", [])]
+        self.teams = [Team(**t) for t in scenario.get("teams", [])]
+        self.shelters = [(r, c) for r in range(self.rows) for c in range(self.cols)
+                         if self.grid[r][c] == "S"]
+        self.closed = {tuple(c) for c in scenario.get("closed", [])}
 
-    load = from_json                         # alias
+        self.graph = self._build_graph()
+        self._update_graph()
 
-    def reset(self):
-        """Back to the scenario's starting state (so every algorithm gets the same world)."""
-        self.flood, self.teams, self.victims = copy.deepcopy(self._initial)
-        self.time = 0
-        self.rng = random.Random(self.seed)
+    def _build_graph(self):
+        """One NetworkX node per non-river cell, edges between up/down/left/right neighbours."""
+        g = nx.Graph()
+        for r in range(self.rows):
+            for c in range(self.cols):
+                if self.grid[r][c] != "~":
+                    g.add_node((r, c))
+        for r, c in list(g.nodes):
+            for dr, dc in NEIGHBOURS:
+                n = (r + dr, c + dc)
+                if n in g:
+                    g.add_edge((r, c), n)
+        return g
 
-    # ---------- map queries ----------
-    def in_bounds(self, cell):
+    def _update_graph(self):
+        """Copy water into the graph: each node gets water, level, blocked, closed."""
+        for (r, c) in self.graph.nodes:
+            w = float(self.water[r, c])
+            level = water_level(w)
+            self.graph.nodes[(r, c)]["water"] = w
+            self.graph.nodes[(r, c)]["level"] = level
+            self.graph.nodes[(r, c)]["blocked"] = level in ("deep", "critical")
+            self.graph.nodes[(r, c)]["closed"] = (r, c) in self.closed
+
+    def kind(self, cell):
+        """'road', 'home', 'hospital', 'shelter', 'base' or 'river'."""
         r, c = cell
-        return 0 <= r < self.rows and 0 <= c < self.cols
+        return KIND[self.grid[r][c]]
 
-    def flood_level(self, cell):
-        return self.flood[cell[0]][cell[1]]
-
-    def is_passable(self, cell):
-        return (self.in_bounds(cell) and cell not in self.blocked
-                and self.flood_level(cell) <= MAX_PASSABLE)
-
-    def neighbors(self, cell):
-        r, c = cell
-        for dr, dc in DIRS:
-            n = (r + dr, c + dc)
-            if self.is_passable(n):
-                yield n
-
-    def move_cost(self, cell):
-        """Cost of ENTERING a cell: dry = 1, shallow = 3, deep = 5."""
-        return 1 + 2 * self.flood_level(cell)
-
-    def path_cost(self, path):
-        return sum(self.move_cost(c) for c in path[1:])
-
-    @staticmethod
-    def heuristic(a, b):
-        """Manhattan distance. Admissible and consistent because every move costs >= 1."""
-        return abs(a[0] - b[0]) + abs(a[1] - b[1])
-
-    # ---------- dynamics ----------
     def step(self):
-        """One tick. Deep water spreads to neighbours: often in heavy rain, rarely in light rain."""
+        """Advance the flood one time step (compute the new water grid from a copy of the old one)."""
+        old = self.water.copy()
+        new = old.copy()
+        for r in range(self.rows):
+            for c in range(self.cols):
+                if self.grid[r][c] == "~":
+                    new[r, c] = min(RIVER_MAX, old[r, c] + 1)      # river keeps rising
+                    continue
+                best = old[r, c]
+                for dr, dc in NEIGHBOURS:
+                    nr, nc = r + dr, c + dc
+                    if 0 <= nr < self.rows and 0 <= nc < self.cols:
+                        climb = max(0, self.elevation[r, c] - self.elevation[nr, nc])
+                        inflow = old[nr, nc] * SPREAD_RATE - ELEVATION_STEP * climb
+                        best = max(best, inflow)
+                new[r, c] = min(MAX_DEPTH, best)
+        self.water = new
         self.time += 1
-        prob = 0.30 if self.rain == "heavy" else 0.05
-        grow = []
-        for r in range(self.rows):
-            for c in range(self.cols):
-                if self.flood[r][c] >= 2:
-                    for dr, dc in DIRS:
-                        n = (r + dr, c + dc)
-                        if self.in_bounds(n) and self.flood_level(n) < 3 and self.rng.random() < prob:
-                            grow.append(n)
-        for r, c in grow:
-            self.flood[r][c] = min(3, self.flood[r][c] + 1)
+        self._update_graph()
 
-    def remaining_victims(self):
-        return [v for v in self.victims if not v.rescued]
+    def zone_water(self, zone):
+        """A zone is as flooded as its deepest cell."""
+        return max(self.water[r, c] for r, c in zone.cells)
 
-    def get_victim(self, vid):
-        return next(v for v in self.victims if v.id == vid)
-
-    def get_team(self, tid):
-        return next(t for t in self.teams if t.id == tid)
-
-    def rescue(self, victim_id):
-        self.get_victim(victim_id).rescued = True
-
-    def render(self):
-        """Text map: D depot, T team, V victim, # blocked, digits = flood level."""
-        tpos = {t.pos for t in self.teams}
-        vpos = {v.pos for v in self.remaining_victims()}
-        lines = []
-        for r in range(self.rows):
-            row = ""
-            for c in range(self.cols):
-                cell = (r, c)
-                if cell == self.depot: row += "D"
-                elif cell in tpos: row += "T"
-                elif cell in vpos: row += "V"
-                elif cell in self.blocked: row += "#"
-                else: row += str(self.flood[r][c]) if self.flood[r][c] else "."
-            lines.append(row)
-        return "\n".join(lines)
-
-
-class RoutingProblem:
-    """Formal search problem: find a cheap path from `start` to `goal` on the grid.
-
-    Used by BFS (ignores costs), UCS (uses step_cost) and A* (adds h).
-    """
-    def __init__(self, env, start, goal):
-        self.env, self.initial, self.goal = env, tuple(start), tuple(goal)
-
-    def actions(self, state):
-        return list(self.env.neighbors(state))     # an action = "move to that neighbour"
-
-    def result(self, state, action):
-        return action
-
-    def step_cost(self, state, action):
-        return self.env.move_cost(action)
-
-    def is_goal(self, state):
-        return state == self.goal
-
-    def h(self, state):
-        return self.env.heuristic(state, self.goal)
-    
+    def get_graph(self):
+        return self.graph
